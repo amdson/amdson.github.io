@@ -5,7 +5,6 @@
 // term (m = books on the shelf), so its inverse and determinant come from an m x m Cholesky factor.
 
 const SIG = x => 1 / (1 + Math.exp(-Math.min(40, Math.max(-40, x))));
-const logaddexp = (a, b) => { const m = Math.max(a, b); return m === -Infinity ? m : m + Math.log(Math.exp(a - m) + Math.exp(b - m)); };
 const softplusNeg = z => Math.max(-z, 0) + Math.log1p(Math.exp(-Math.abs(z)));      // log(1 + e^-z)
 
 // ---- small dense linear algebra (row-major Float64Array)
@@ -112,94 +111,122 @@ export class Model {
   }
 
   // ---------------------------------------------------------------- theme
-  // Posterior theme Gaussian. Sigma = c (I + U^T U), with one row of U per shelf / want book.
-  theme(shelf, want = []) {
-    const p = this.p, t = this.t, X = this.X, ids = [...shelf, ...want], m = ids.length;
-    const w = ids.map((_, a) => a < shelf.length ? 1 : p.w_want), mu = new Float64Array(t);
+  // Posterior theme Gaussian. Sigma = c (I + U+^T U+ - U-^T U-): the first `mp` rows of U are the shelf and
+  // want-to-read books, the last `r` the rejected ones.
+  // A rejected book is a negative sample: the gradient of log(1 - p(fits)) with respect to the theme is that of
+  // a sample with weight minus p(fits). So a book that fitted well pulls the centre away from itself and narrows
+  // the theme along the direction it lies in, and one that never fitted changes nothing. One such step is taken
+  // from the theme of the placed books; negative weight is capped so the mean keeps at least half its positive
+  // weight and the covariance stays positive definite.
+  theme(shelf, want = [], rejected = []) {
+    const p = this.p, t = this.t, X = this.X, x2 = this.x2, ids = [...shelf, ...want], mp = ids.length;
+    const w = ids.map((_, a) => a < shelf.length ? 1 : p.w_want), nu0 = p.nu0 > 0 ? p.nu0 : t + 2, sum = new Float64Array(t);
     let swm = 0, swc = 0;
-    ids.forEach((b, a) => { const wm = p.w_mean * w[a]; swm += wm; swc += p.w_cov * w[a]; for (let c = 0; c < t; c++) mu[c] += wm * X[b * t + c]; });
-    for (let c = 0; c < t; c++) mu[c] /= 1 + swm;
-    const nu0 = p.nu0 > 0 ? p.nu0 : t + 2, c = nu0 / (nu0 + swc), U = new Float64Array(m * t), M = new Float64Array(m * m);
-    ids.forEach((b, a) => { const f = Math.sqrt(p.w_cov * w[a] / nu0); for (let k = 0; k < t; k++) U[a * t + k] = f * (X[b * t + k] - mu[k]); });
-    for (let a = 0; a < m; a++) for (let b = 0; b <= a; b++) {
-      let s = a === b ? 1 : 0; for (let k = 0; k < t; k++) s += U[a * t + k] * U[b * t + k];
-      M[a * m + b] = M[b * m + a] = s;
+    ids.forEach((b, a) => { const wm = p.w_mean * w[a]; swm += wm; swc += p.w_cov * w[a]; for (let k = 0; k < t; k++) sum[k] += wm * X[b * t + k]; });
+    // the placed books about a centre: rows of U+, the Cholesky factor of I + U+ U+^T, and v -> v^T (I + U+^T U+)^-1 v
+    const placed = (mu, extra) => {
+      const U = new Float64Array((mp + extra) * t), M = new Float64Array(mp * mp);
+      ids.forEach((b, a) => { const f = Math.sqrt(p.w_cov * w[a] / nu0); for (let k = 0; k < t; k++) U[a * t + k] = f * (X[b * t + k] - mu[k]); });
+      for (let a = 0; a < mp; a++) for (let b = 0; b <= a; b++) {
+        let v = a === b ? 1 : 0; for (let k = 0; k < t; k++) v += U[a * t + k] * U[b * t + k];
+        M[a * mp + b] = M[b * mp + a] = v;
+      }
+      const Lm = cholesky(M, mp);
+      const along = v => { const u = new Float64Array(mp); for (let a = 0; a < mp; a++) { let q = 0; for (let k = 0; k < t; k++) q += U[a * t + k] * v[k]; u[a] = q; } return solveLower(Lm, mp, u); };
+      const quad = v => { let q = 0; for (let k = 0; k < t; k++) q += v[k] * v[k]; for (const a of along(v)) q -= a * a; return q; };
+      let logdet = 0; for (let a = 0; a < mp; a++) logdet += 2 * Math.log(Lm[a * mp + a]);
+      return { U, Lm, along, quad, logdet };
+    };
+    const offset = (b, mu) => { const v = new Float64Array(t); for (let k = 0; k < t; k++) v[k] = X[b * t + k] - mu[k]; return v; };
+    let mu = sum.map(v => v / (1 + swm)), nMean = 1 + swm, nCov = nu0 + swc, rej = [], gc = [];
+    if (mp && rejected.length && p.neg_weight > 0) {
+      const P0 = placed(mu, 0), c0 = nu0 / nCov;
+      const g = rejected.map(b => p.neg_weight * SIG(p.fit_a * (-0.5 * P0.quad(offset(b, mu)) / c0 - 0.5 * (t * Math.log(c0) + P0.logdet) + 0.5 * x2[b]) + p.fit_c));
+      let gsum = 0; for (const v of g) gsum += v;
+      if (gsum > 0) {
+        const sm = Math.min(1, 0.5 * swm / (p.w_mean * gsum)), top = Float64Array.from(sum);
+        rejected.forEach((b, j) => { for (let k = 0; k < t; k++) top[k] -= sm * p.w_mean * g[j] * X[b * t + k]; });
+        nMean = 1 + swm - sm * p.w_mean * gsum; mu = top.map(v => v / nMean); rej = rejected; gc = g.map(v => p.w_cov * v);
+      }
     }
-    const Lm = cholesky(M, m);
-    let logdet = t * Math.log(c); for (let a = 0; a < m; a++) logdet += 2 * Math.log(Lm[a * m + a]);
-    return { mu, U, Lm, c, logdet, m, swm };
+    const r = rej.length, P = placed(mu, r), { U, Lm } = P, m = mp + r;
+    let logdet = P.logdet, Ln = null, G = null;
+    if (r) {
+      const off = rej.map(b => offset(b, mu)); let tau = 0, gsum = 0;
+      off.forEach((v, j) => { tau += gc[j] * P.quad(v) / nu0; gsum += gc[j]; });
+      const sc = Math.min(1, 0.5 / Math.max(tau, 1e-300), 0.5 * nCov / gsum);
+      off.forEach((v, j) => { const f = Math.sqrt(sc * gc[j] / nu0); for (let k = 0; k < t; k++) U[(mp + j) * t + k] = f * v[k]; });
+      nCov -= sc * gsum;
+      // G = Lm^-1 U+ U-^T, and the Cholesky factor of N = I - U- (I + U+^T U+)^-1 U-^T
+      G = new Float64Array(mp * r); const N = new Float64Array(r * r), cols = [];
+      for (let j = 0; j < r; j++) { const a = P.along(U.subarray((mp + j) * t, (mp + j + 1) * t)); cols.push(a); for (let k = 0; k < mp; k++) G[k * r + j] = a[k]; }
+      for (let i = 0; i < r; i++) for (let j = 0; j <= i; j++) {
+        let v = 0; for (let k = 0; k < t; k++) v += U[(mp + i) * t + k] * U[(mp + j) * t + k];
+        for (let k = 0; k < mp; k++) v -= cols[i][k] * cols[j][k];
+        N[i * r + j] = N[j * r + i] = (i === j ? 1 : 0) - v;
+      }
+      Ln = cholesky(N, r);
+      for (let j = 0; j < r; j++) logdet += 2 * Math.log(Ln[j * r + j]);
+    }
+    const c = nu0 / nCov;
+    return { mu, U, Lm, Ln, G, c, logdet: logdet + t * Math.log(c), m, mp, r, swm: nMean - 1 };
   }
-  // Rows of Lm^-1 U x_i for every book: everything catalogue-sized that depends on the covariance.
+  // u = U v  ->  the m numbers a with  v^T Sigma^-1 v = (|v|^2 - sum a+^2 + sum a-^2) / c   (in place)
+  _along(th, u) {
+    const { Lm, Ln, G, mp, r } = th;
+    for (let a = 0; a < mp; a++) { let s = u[a]; for (let k = 0; k < a; k++) s -= Lm[a * mp + k] * u[k]; u[a] = s / Lm[a * mp + a]; }
+    for (let j = 0; j < r; j++) {
+      let s = u[mp + j]; for (let k = 0; k < mp; k++) s -= G[k * r + j] * u[k];
+      for (let l = 0; l < j; l++) s -= Ln[j * r + l] * u[mp + l];
+      u[mp + j] = s / Ln[j * r + j];
+    }
+    return u;
+  }
+  // Those numbers for every book: everything catalogue-sized that depends on the covariance.
   _scan(th) {
-    const { n, t, X } = this, { U, Lm, m } = th, A = new Float32Array(n * m), g = new Float64Array(m);
+    const { n, t, X } = this, { U, m } = th, A = new Float32Array(n * m), g = new Float64Array(m);
     for (let i = 0; i < n; i++) {
       const xi = i * t;
-      for (let a = 0; a < m; a++) {
-        let s = 0; const ua = a * t; for (let c = 0; c < t; c++) s += U[ua + c] * X[xi + c];
-        for (let k = 0; k < a; k++) s -= Lm[a * m + k] * g[k];
-        A[i * m + a] = g[a] = s / Lm[a * m + a];
-      }
+      for (let a = 0; a < m; a++) { let s = 0; const ua = a * t; for (let c = 0; c < t; c++) s += U[ua + c] * X[xi + c]; g[a] = s; }
+      this._along(th, g);
+      for (let a = 0; a < m; a++) A[i * m + a] = g[a];
     }
     return A;
   }
-  // Theme-Mahalanobis squared distance from every book to each rejected book (does not depend on the mean).
-  _rejected(th, A, rejected) {
-    const { n, t, X, x2 } = this, { m, c } = th;
-    return rejected.map(r => {
-      const d2 = new Float32Array(n), xr = X.subarray(r * t, r * t + t), ar = A.subarray(r * m, r * m + m);
-      for (let i = 0; i < n; i++) {
-        let dot = 0, s = 0; const xi = i * t, ai = i * m;
-        for (let k = 0; k < t; k++) dot += X[xi + k] * xr[k];
-        for (let a = 0; a < m; a++) { const v = A[ai + a] - ar[a]; s += v * v; }
-        d2[i] = Math.max((x2[i] + x2[r] - 2 * dot - s) / c, 0);
-      }
-      return { id: r, d2 };
-    });
-  }
   // log N(x; theme at mean mu) - log N(x; does-not-fit) for every book, for several means in one pass over
   // the catalogue (each book's row is read once and reused for every mean).
-  _llrMany(th, A, mus, rej = []) {
-    const { n, t, X, x2, p } = this, { U, Lm, m, c, logdet } = th, S = mus.length;
-    const amu = mus.map(mu => { const u = new Float64Array(m); for (let a = 0; a < m; a++) { let s = 0; for (let k = 0; k < t; k++) s += U[a * t + k] * mu[k]; u[a] = s; } return solveLower(Lm, m, u); });
+  _llrMany(th, A, mus) {
+    const { n, t, X, x2 } = this, { U, m, mp, c, logdet } = th, S = mus.length;
+    const amu = mus.map(mu => { const u = new Float64Array(m); for (let a = 0; a < m; a++) { let s = 0; for (let k = 0; k < t; k++) s += U[a * t + k] * mu[k]; u[a] = s; } return this._along(th, u); });
     const mu2 = mus.map(mu => { let s = 0; for (let k = 0; k < t; k++) s += mu[k] * mu[k]; return s; });
-    const out = mus.map(() => new Float64Array(n));                    // first the log theme density, then the ratio
+    const out = mus.map(() => new Float64Array(n));
     for (let i = 0; i < n; i++) {
       const xi = i * t, ai = i * m, h = x2[i];
       for (let s = 0; s < S; s++) {
         const mu = mus[s], am = amu[s]; let xm = 0, q = 0;
         for (let k = 0; k < t; k++) xm += X[xi + k] * mu[k];
-        for (let a = 0; a < m; a++) { const v = A[ai + a] - am[a]; q += v * v; }
-        out[s][i] = -0.5 * (h - 2 * xm + mu2[s] - q) / c - 0.5 * logdet;
-      }
-    }
-    const le = Math.log(p.neg_eps), h = p.neg_h;
-    for (const lt of out) {
-      if (!rej.length) { for (let i = 0; i < n; i++) lt[i] += 0.5 * x2[i]; continue; }
-      const peak = rej.map(r => lt[r.id] + le);                        // bump anchored at the theme density there
-      for (let i = 0; i < n; i++) {
-        // a bump more than e^-36 below the background changes nothing in double precision: skip its exp and log
-        const bg = -0.5 * x2[i]; let b = -Infinity;
-        for (let r = 0; r < rej.length; r++) { const v = peak[r] - 0.5 * rej[r].d2[i] / h; if (v > bg - 36) b = logaddexp(b, v); }
-        lt[i] -= b === -Infinity ? bg : logaddexp(bg, b);
+        for (let a = 0; a < mp; a++) { const v = A[ai + a] - am[a]; q += v * v; }
+        for (let a = mp; a < m; a++) { const v = A[ai + a] - am[a]; q -= v * v; }
+        out[s][i] = -0.5 * (h - 2 * xm + mu2[s] - q) / c - 0.5 * logdet + 0.5 * h;
       }
     }
     return out;
   }
-  _llr(th, A, mu, rej = []) { return this._llrMany(th, A, [mu], rej)[0]; }
+  _llr(th, A, mu) { return this._llrMany(th, A, [mu])[0]; }
   // Everything about the theme that depends only on which books are placed. Kept until the shelf changes, so
   // asking for another batch (or moving the map slider) does not redo the catalogue scans.
   _themeState(shelf, want, rejected) {
     const key = JSON.stringify([shelf, want, rejected]);
     if (this._ts && this._ts.key === key) return this._ts;
-    const { n, t, p } = this, th = this.theme(shelf, want), A = this._scan(th), rej = this._rejected(th, A, rejected);
-    const logit = this._llr(th, A, th.mu, rej), fit = new Float64Array(n);
+    const { n, t, p } = this, th = this.theme(shelf, want, rejected), A = this._scan(th);
+    const logit = this._llr(th, A, th.mu), fit = new Float64Array(n);
     for (let i = 0; i < n; i++) { logit[i] = p.fit_a * logit[i] + p.fit_c; fit[i] = SIG(logit[i]); }
     const muCov = new Float64Array(t * t), f = th.c / (1 + th.swm);  // covariance of the theme mean, for posterior draws
     for (let i = 0; i < t; i++) for (let j = 0; j <= i; j++) {
-      let s = i === j ? 1 : 0; for (let a = 0; a < th.m; a++) s += th.U[a * t + i] * th.U[a * t + j];
+      let s = i === j ? 1 : 0; for (let a = 0; a < th.m; a++) s += (a < th.mp ? 1 : -1) * th.U[a * t + i] * th.U[a * t + j];
       muCov[i * t + j] = muCov[j * t + i] = f * s + (i === j ? 1e-9 : 0);
     }
-    return this._ts = { key, th, A, rej, logit, fit, Lmu: cholesky(muCov, t) };
+    return this._ts = { key, th, A, logit, fit, Lmu: cholesky(muCov, t) };
   }
   // Logit of "belongs on the shelf", for every book. The array is cached: do not write to it.
   fitLogit(shelf, want = [], rejected = []) { return this._themeState(shelf, want, rejected).logit; }
@@ -323,7 +350,7 @@ export class Model {
       const dw = solveUpper(rw.LH, d, rng.normals(d));
       mus.push(m); ws.push(rw.w.map((v, j) => v + dw[j]));
     }
-    const L = this._llrMany(th, T.A, mus, T.rej), E = this._enjoyMany(rw, ws);
+    const L = this._llrMany(th, T.A, mus), E = this._enjoyMany(rw, ws);
     const draws = L.map((l, s) => { const e = E[s]; for (let i = 0; i < n; i++) { l[i] = SIG(p.fit_a * l[i] + p.fit_c); e[i] = SIG(p.enjoy_scale * e[i]); } return utility(l, e); });
     const ok = new Uint8Array(n).fill(1), novelty = new Float64Array(n).fill(1), diversity = new Float64Array(n).fill(1), picks = [];
     for (const b of [...shelf, ...want, ...rejected]) ok[b] = 0;
@@ -335,9 +362,8 @@ export class Model {
       for (let i = 0; i < n; i++) { let s = 0; for (let c = 0; c < t; c++) s += X[i * t + c] * mu[c]; T.xmu[i] = s; T.len[i] = Math.max(Math.sqrt(Math.max(x2[i] - 2 * s + mu2, 0)), 1e-9); }
     }
     const { xmu, len } = T;
-    const take = (i, value) => {
-      picks.push({ id: i, kind: read[i] >= 0.5 ? "learn" : "rec", fit: fit[i], read: read[i], enjoy: enjoy[i], enjoy_sd: this.enjoymentSd(rw, i), value });
-      ok[i] = 0;
+    // Books like book i (and by its author) count for less from here on.
+    const fade = i => {
       const v = new Float64Array(t); for (let c = 0; c < t; c++) v[c] = X[i * t + c] - mu[c];
       const off = xmu[i] - mu2;
       for (let j = 0; j < n; j++) {
@@ -347,6 +373,13 @@ export class Model {
       }
       if (this.authors && this.authors[i] >= 0) { const a = this.authors[i]; for (let j = 0; j < n; j++) if (this.authors[j] === a) diversity[j] *= p.author_penalty; }
     };
+    const take = (i, value) => {
+      picks.push({ id: i, kind: read[i] >= 0.5 ? "learn" : "rec", fit: fit[i], read: read[i], enjoy: enjoy[i], enjoy_sd: this.enjoymentSd(rw, i), value });
+      ok[i] = 0; fade(i);
+    };
+    // A rejection reshapes the theme only gently (and with no shelf yet there is no theme to reshape), so it also
+    // counts here like a card already dealt: without it, turning down a book brings up the next one in its series.
+    for (const r of rejected) fade(r);
     const best = score => { let bi = -1, bv = 0; for (let i = 0; i < n; i++) if (ok[i]) { const v = score[i] * novelty[i] * diversity[i]; if (v > bv) { bv = v; bi = i; } } return [bi, bv]; };
     for (const i of keep) if (i >= 0 && i < n && ok[i] && picks.length < k) take(i, u0[i]);
     while (picks.length < k) {
