@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelf search</title>
+<style>
+  :root {
+    --bg: #f6f3ee; --panel: #fffdf9; --ink: #26221c; --muted: #7a7166; --line: #e2dbd0;
+    --plank: #b89468; --plank-edge: #8f6f4a; --accent: #2f6f6a; --accent-ink: #fff;
+    --learn: #8a5a12; --learn-bg: #f6e7c8; --rec-bg: #d9ece9; --danger: #a8442f; --drop: #2f6f6a22;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #191714; --panel: #23201c; --ink: #ece6dc; --muted: #a0968a; --line: #38332c;
+      --plank: #6d5539; --plank-edge: #4c3b27; --accent: #6fc0b8; --accent-ink: #10201f;
+      --learn: #f0c674; --learn-bg: #4a3a17; --rec-bg: #1f3d3a; --danger: #e08a76; --drop: #6fc0b833;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  header { display: flex; gap: 10px; align-items: center; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  header a { color: var(--accent); text-decoration: none; margin-left: 4px; } header a:hover { text-decoration: underline; }
+  select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; max-width: 220px; }
+  .search { position: relative; flex: 1; min-width: 240px; max-width: 520px; margin-left: auto; }
+  .search input { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  .results { position: absolute; z-index: 20; top: 38px; left: 0; right: 0; background: var(--panel); border: 1px solid var(--line);
+             border-radius: 8px; box-shadow: 0 8px 24px #0003; max-height: 70vh; overflow: auto; }
+  .results:empty { display: none; }
+  .result { display: flex; gap: 10px; padding: 6px 10px; align-items: center; cursor: grab; }
+  .result:hover { background: var(--drop); }
+  .result .cover { width: 30px; height: 45px; flex: none; }
+  .result small, .muted { color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 18px; padding: 18px; align-items: start; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  h2 { font-size: 14px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; }
+  .tag { display: inline-block; border: 1px solid var(--line); border-radius: 99px; padding: 0 8px; margin: 0 4px 4px 0; font-size: 12px; }
+
+  /* shelf */
+  .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin: 2px 2px; }
+  .gap { height: 14px; border-radius: 6px; margin: 2px 0; display: flex; align-items: center; justify-content: center; font-size: 11px; color: transparent; }
+  body.dragging .gap { background: var(--drop); color: var(--muted); height: 26px; outline: 1px dashed var(--accent); }
+  .gap.over, .tray.over, .row.over { background: var(--drop); outline: 2px solid var(--accent) !important; }
+  .row { display: flex; gap: 8px; align-items: flex-end; min-height: 152px; padding: 8px 10px 0; overflow-x: auto;
+         border-bottom: 9px solid var(--plank); box-shadow: 0 2px 0 var(--plank-edge); border-radius: 4px 4px 2px 2px; }
+  .empty { border: 2px dashed var(--line); border-radius: 10px; padding: 46px 20px; text-align: center; color: var(--muted); }
+  .book { position: relative; width: 84px; flex: none; cursor: grab; padding-bottom: 6px; }
+  .book.dragged { opacity: .35; }
+  .cover { width: 84px; height: 126px; border-radius: 3px; overflow: hidden; background: #8882; box-shadow: 0 1px 3px #0005; display: block; object-fit: cover; }
+  .cover.fake { display: flex; align-items: center; justify-content: center; padding: 6px; text-align: center; font-size: 11px; line-height: 1.2;
+                background: linear-gradient(135deg, #5d7a8c, #3d5566); color: #fff; }
+  .book .x { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; border-radius: 50%; line-height: 1; font-size: 12px; display: none; }
+  .book:hover .x { display: block; }
+  .marker { width: 3px; align-self: stretch; background: var(--accent); border-radius: 2px; flex: none; margin: 0 -2px 8px; }
+
+  /* suggestions */
+  .recs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .rec { border: 1px solid var(--line); border-radius: 8px; padding: 8px; cursor: grab; display: flex; flex-direction: column; gap: 5px; min-width: 0; background: var(--bg); }
+  .rec .cover { width: 100%; height: auto; aspect-ratio: 2/3; }
+  .rec .t { font-weight: 600; font-size: 12.5px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .rec .a { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip { font-size: 11px; border-radius: 4px; padding: 1px 6px; align-self: flex-start; }
+  .chip.rec { background: var(--rec-bg); } .chip.learn { background: var(--learn-bg); color: var(--learn); }
+  .meter { display: grid; grid-template-columns: 38px 1fr; gap: 6px; align-items: center; font-size: 10.5px; color: var(--muted); }
+  .meter i { display: block; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .meter i b { display: block; height: 100%; background: var(--accent); }
+  .rec .acts { display: flex; gap: 4px; margin-top: auto; }
+  .rec .acts button { flex: 1; padding: 2px 0; font-size: 11px; }
+  .tray { margin-top: 12px; border: 1px dashed var(--line); border-radius: 8px; padding: 8px 10px; min-height: 58px; }
+  .tray h3 { font-size: 12.5px; margin: 0 0 6px; }
+  .tray ul { list-style: none; margin: 0; padding: 0; }
+  .tray li { display: flex; gap: 8px; align-items: center; padding: 2px 0; cursor: grab; font-size: 12.5px; }
+  .tray li span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tray li button { padding: 0 6px; font-size: 11px; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
+  #status { color: var(--danger); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Shelf search</h1>
+  <select id="shelves" aria-label="Shelf"></select>
+  <button id="new">New shelf</button>
+  <button id="rename">Rename</button>
+  <button id="delete">Delete</button>
+  <a id="maplink" href="map.html">Map of the books →</a>
+  <span id="status"></span>
+  <div class="search">
+    <input id="q" type="search" placeholder="Search title or author, then drag a book onto the shelf" autocomplete="off">
+    <div class="results" id="results"></div>
+  </div>
+</header>
+<main>
+  <section>
+    <h2 id="name"></h2>
+    <p class="sub" id="summary"></p>
+    <div class="axis"><span>▲ enjoyed most</span><span>within a row: better →</span></div>
+    <div id="shelf"></div>
+    <div class="axis"><span>▼ enjoyed least</span><span></span></div>
+  </section>
+  <section>
+    <div class="toolbar">
+      <div><h2>Books to consider</h2></div>
+      <label class="muted" style="font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer;margin-left:auto"><input type="checkbox" id="unread"> Prefer unread</label>
+      <button class="primary" id="more">Show six more</button>
+    </div>
+    <p class="sub">Drag one onto the shelf where it ranks if you've read it, or into a tray below.</p>
+    <div class="recs" id="recs"></div>
+    <div class="tray" id="want" data-tray="want"><h3>Want to read <span class="muted">(fits, not read yet)</span></h3><ul></ul></div>
+    <div class="tray" id="rejected" data-tray="rejected"><h3>Doesn't belong on this shelf</h3><ul></ul></div>
+  </section>
+</main>
+<script type="module">
+import { boot } from "./app.js";
+const $ = (s, el = document) => el.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+let S = null, drag = null, known = new Map();
+let app = null;                                   // the catalogue and the model, once loaded (see app.js)
+const fail = e => { $("#status").textContent = e.message; };
+const remember = b => (known.set(b.id, b), b);
+
+function cover(b) {
+  if (b.img) {
+    const img = el("img", { className: "cover", src: b.img, alt: b.title, loading: "lazy", draggable: false, referrerPolicy: "no-referrer" });
+    img.onerror = () => img.replaceWith(el("div", { className: "cover fake" }, b.title));
+    return img;
+  }
+  return el("div", { className: "cover fake" }, b.title);
+}
+function draggable(node, b, from) {
+  node.draggable = true;
+  node.addEventListener("dragstart", e => {
+    drag = { book: b, from }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", b.title);
+    requestAnimationFrame(() => { node.classList.add("dragged"); document.body.classList.add("dragging"); });
+  });
+  node.addEventListener("dragend", () => { drag = null; node.classList.remove("dragged"); document.body.classList.remove("dragging"); clearMarks(); });
+}
+const clearMarks = () => document.querySelectorAll(".marker").forEach(m => m.remove()) || document.querySelectorAll(".over").forEach(o => o.classList.remove("over"));
+
+/* ---- state changes: edit S locally, show it, then rescore: the model (in a worker) answers with fresh scores and suggestions */
+function lift(id) {
+  S.rows = S.rows.map(r => r.filter(b => b.id !== id)); S.want = S.want.filter(b => b.id !== id);
+  S.rejected = S.rejected.filter(b => b.id !== id); S.recs = S.recs.filter(b => b.id !== id);
+}
+async function commit(extra = {}) {
+  S.rows = S.rows.filter(r => r.length);
+  render();
+  const ids = l => l.map(b => b.id);
+  try {
+    S = await app.update(S.id, { rows: S.rows.map(ids), want: ids(S.want), rejected: ids(S.rejected), keep: ids(S.recs), ...extra });
+    $("#status").textContent = ""; render();
+  } catch (e) { fail(e); }
+}
+const place = (b, row, pos) => { lift(b.id); S.rows[row].splice(Math.min(pos, S.rows[row].length), 0, b); commit(); };   // lift keeps row indices
+const newRow = (b, at) => { lift(b.id); S.rows.splice(at, 0, [b]); commit(); };
+const toTray = (b, tray) => { lift(b.id); S[tray].push(b); commit(); };
+const drop = b => { lift(b.id); commit(); };
+function addByClick(b) { if (!S.rows.length) return newRow(b, 0); const r = Math.floor(S.rows.length / 2); place(b, r, S.rows[r].length); }
+
+/* ---- rendering */
+function bookNode(b, from) {
+  const n = el("div", { className: "book", title: `${b.title}\n${b.authors}${b.year ? " · " + b.year : ""}` }, cover(b));
+  const x = el("button", { className: "x", title: "Take off the shelf", textContent: "×" }); x.onclick = () => drop(b);
+  n.append(x); draggable(n, b, from); return n;
+}
+function gap(at) {
+  const g = el("div", { className: "gap", textContent: "drop here for a new shelf row" });
+  g.addEventListener("dragover", e => { if (drag) { e.preventDefault(); g.classList.add("over"); } });
+  g.addEventListener("dragleave", () => g.classList.remove("over"));
+  g.addEventListener("drop", e => { e.preventDefault(); if (drag) newRow(drag.book, at); });
+  return g;
+}
+function rowNode(books, r) {
+  const row = el("div", { className: "row" }, ...books.map(b => bookNode(b, "row")));
+  const index = x => { const kids = [...row.querySelectorAll(".book")]; const i = kids.findIndex(k => { const c = k.getBoundingClientRect(); return x < c.left + c.width / 2; }); return i < 0 ? kids.length : i; };
+  row.addEventListener("dragover", e => {
+    if (!drag) return; e.preventDefault(); clearMarks();
+    const kids = [...row.querySelectorAll(".book")], i = index(e.clientX), m = el("div", { className: "marker" });
+    i < kids.length ? row.insertBefore(m, kids[i]) : row.append(m);
+  });
+  row.addEventListener("dragleave", e => { if (!row.contains(e.relatedTarget)) clearMarks(); });
+  row.addEventListener("drop", e => {
+    e.preventDefault(); if (!drag) return;
+    let i = index(e.clientX); const from = S.rows[r].findIndex(b => b.id === drag.book.id);
+    if (from >= 0 && from < i) i--;                       // moving right within the same row
+    place(drag.book, r, i);
+  });
+  return row;
+}
+function meter(label, v) { return el("div", { className: "meter" }, label, el("i", {}, el("b", { style: `width:${Math.round(v * 100)}%` }))); }
+function recNode(b) {
+  const want = el("button", { textContent: "Want", title: "Fits, haven't read it" }); want.onclick = () => toTray(b, "want");
+  const no = el("button", { textContent: "Not this", title: "Doesn't belong on this shelf" }); no.onclick = () => toTray(b, "rejected");
+  const n = el("div", { className: "rec", title: `${b.title}\n${b.authors}${b.year ? " · " + b.year : ""}${b.rating != null ? " · avg " + b.rating : ""}` },
+    cover(b), el("div", { className: "t", textContent: b.title }), el("div", { className: "a", textContent: b.authors }),
+    el("span", { className: "chip " + b.kind, textContent: b.kind === "rec" ? "You might like" : "Read this one?" }),
+    meter("fits", b.fit), meter("enjoy", b.enjoy), meter("read", b.read), el("div", { className: "acts" }, want, no));
+  draggable(n, b, "rec"); return n;
+}
+function trayNode(id, books) {
+  const ul = $(`#${id} ul`); ul.replaceChildren(...books.map(b => {
+    const x = el("button", { textContent: "×", title: "Remove" }); x.onclick = () => drop(b);
+    const li = el("li", { title: b.authors }, el("span", { textContent: b.title }), x); draggable(li, b, id); return li;
+  }));
+}
+function render() {
+  [...S.rows.flat(), ...S.want, ...S.rejected, ...S.recs].forEach(remember);
+  $("#name").textContent = S.name;
+  $("#unread").checked = !!S.prefer_unread;
+  const n = S.rows.flat().length, sum = S.summary || { tags: [], n_fit: 0 };
+  $("#summary").replaceChildren(...(n + S.want.length
+    ? [`${n} book${n === 1 ? "" : "s"} · about ${sum.n_fit} books in the catalogue fit · `, ...sum.tags.map(t => el("span", { className: "tag", textContent: t }))]
+    : ["Search for a few books you'd put together, and drag them here."]));
+  const shelf = $("#shelf");
+  if (!S.rows.length) {
+    const e = el("div", { className: "empty", textContent: "Drop a book here to start the shelf" });
+    e.addEventListener("dragover", ev => { if (drag) { ev.preventDefault(); e.classList.add("over"); } });
+    e.addEventListener("dragleave", () => e.classList.remove("over"));
+    e.addEventListener("drop", ev => { ev.preventDefault(); if (drag) newRow(drag.book, 0); });
+    shelf.replaceChildren(e);
+  } else shelf.replaceChildren(gap(0), ...S.rows.flatMap((books, r) => [rowNode(books, r), gap(r + 1)]));
+  $("#recs").replaceChildren(...S.recs.map(recNode));
+  trayNode("want", S.want); trayNode("rejected", S.rejected);
+}
+for (const tray of document.querySelectorAll(".tray")) {
+  tray.addEventListener("dragover", e => { if (drag) { e.preventDefault(); tray.classList.add("over"); } });
+  tray.addEventListener("dragleave", e => { if (!tray.contains(e.relatedTarget)) tray.classList.remove("over"); });
+  tray.addEventListener("drop", e => { e.preventDefault(); if (drag) toTray(drag.book, tray.dataset.tray); });
+}
+
+/* ---- shelves and search */
+async function loadShelves(pick) {
+  const list = app.shelves(), sel = $("#shelves");
+  sel.replaceChildren(...list.map(s => el("option", { value: s.id, textContent: `${s.name} (${s.n})` })));
+  sel.value = pick || localStorage.shelf || list[0].id; if (!sel.value) sel.value = list[0].id;
+  localStorage.shelf = sel.value; S = await app.update(sel.value, { keep: [] }); render();
+}
+$("#shelves").onchange = e => loadShelves(e.target.value).catch(fail);
+$("#new").onclick = async () => { const name = prompt("Name for the new shelf"); if (name) { const s = app.create(name); loadShelves(s.id).catch(fail); } };
+$("#rename").onclick = async () => { const name = prompt("Shelf name", S.name); if (name) { S = await app.update(S.id, { name, keep: S.recs.map(b => b.id) }); loadShelves(S.id).catch(fail); } };
+$("#delete").onclick = async () => { if (confirm(`Delete "${S.name}"?`)) { app.remove(S.id); delete localStorage.shelf; loadShelves().catch(fail); } };
+$("#more").onclick = () => { const ignored = S.recs.map(b => b.id); S.recs = []; commit({ ignored }); };
+$("#unread").onchange = e => { S.recs = []; commit({ prefer_unread: e.target.checked }); };
+let timer;
+$("#q").addEventListener("input", e => {
+  clearTimeout(timer); const q = e.target.value;
+  timer = setTimeout(async () => {
+    const list = q.trim() && app ? app.search(q) : [];
+    $("#results").replaceChildren(...list.map(b => {
+      const r = el("div", { className: "result" }, cover(remember(b)), el("div", {}, el("div", { textContent: b.title }), el("small", { textContent: `${b.authors}${b.year ? " · " + b.year : ""}` })));
+      r.onclick = () => { addByClick(b); $("#q").select(); }; draggable(r, b, "search"); return r;
+    }));
+  }, 150);
+});
+document.addEventListener("click", e => { if (!e.target.closest(".search")) $("#results").replaceChildren(); });
+$("#q").addEventListener("focus", e => e.target.dispatchEvent(new Event("input")));
+$("#status").textContent = "Loading the catalogue…";
+try { app = await boot(); $("#status").textContent = ""; await loadShelves(); } catch (e) { fail(e); }
+</script>
+</body>
+</html>

@@ -1,6 +1,8 @@
 # Projects dropdown in the site header. Order is display order.
 - title: MTile
   url: /mtile/
+- title: Shelf Search
+  url: /books/
 - title: kMC Crystal Simulator
   url: /docs/index.html
 - title: Gut biofilm agent-based model
