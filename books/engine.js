@@ -5,7 +5,109 @@
 // term (m = books on the shelf), so its inverse and determinant come from an m x m Cholesky factor.
 
 const SIG = x => 1 / (1 + Math.exp(-Math.min(40, Math.max(-40, x))));
+const NDTR = x => {
+  const ax = Math.abs(x) * 0.7071067811865475, t = 1 / (1 + 0.3275911 * ax);
+  const poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+  const erfc = poly * Math.exp(-ax * ax);
+  return x >= 0 ? 1 - 0.5 * erfc : 0.5 * erfc;
+};
 const softplusNeg = z => Math.max(-z, 0) + Math.log1p(Math.exp(-Math.abs(z)));      // log(1 + e^-z)
+
+// Top-k indices of `arr` by descending value, breaking ties by smaller index (matches np.argsort(-arr, kind="stable")[:k]).
+function topKIdx(arr, n, k) {
+  k = Math.min(k, n);
+  if (k <= 0) return new Uint32Array(0);
+  const hIdx = new Uint32Array(k), hVal = new Float64Array(k);
+  let size = 0;
+  const worse = (va, ia, vb, ib) => va < vb || (va === vb && ia > ib);
+  const siftUp = i => {
+    while (i > 0) {
+      const par = (i - 1) >> 1;
+      if (!worse(hVal[i], hIdx[i], hVal[par], hIdx[par])) break;
+      const tv = hVal[i], ti = hIdx[i]; hVal[i] = hVal[par]; hIdx[i] = hIdx[par]; hVal[par] = tv; hIdx[par] = ti;
+      i = par;
+    }
+  };
+  const siftDown = i => {
+    for (;;) {
+      let l = (i << 1) + 1, r = l + 1, w = i;
+      if (l < size && worse(hVal[l], hIdx[l], hVal[w], hIdx[w])) w = l;
+      if (r < size && worse(hVal[r], hIdx[r], hVal[w], hIdx[w])) w = r;
+      if (w === i) break;
+      const tv = hVal[i], ti = hIdx[i]; hVal[i] = hVal[w]; hIdx[i] = hIdx[w]; hVal[w] = tv; hIdx[w] = ti;
+      i = w;
+    }
+  };
+  for (let i = 0; i < n; i++) {
+    const v = arr[i];
+    if (size < k) { hVal[size] = v; hIdx[size] = i; siftUp(size++); }
+    else if (worse(hVal[0], hIdx[0], v, i)) { hVal[0] = v; hIdx[0] = i; siftDown(0); }
+  }
+  return hIdx.sort((a, b) => arr[b] - arr[a] || a - b);
+}
+
+// Small, closure-free kernel for empty-shelf cosine diversity.
+function fadeRawPass(X, div, n, t, b) {
+  const xb = b * t, invT = 1 / t;
+  for (let j = 0; j < n; j++) {
+    let s = 0; const xj = j * t;
+    for (let c = 0; c < t; c++) s += X[xj + c] * X[xb + c];
+    const f = 1 - Math.min(Math.max(s * invT, 0), 0.999);
+    if (f < div[j]) div[j] = f;
+  }
+}
+
+// Small, closure-free kernel for the NIW Bartlett quadratic forms (stays well inside JS FTL/TurboFan JIT limits).
+function niwParticlePass(LwT, YA, uS, x2A, uRej, Es, uwNov, dShelf, phiS, Us, Vs, nEval, t, S, s, invScaleDf, halfLd, fitA, fitC, enjoyScale) {
+  for (let i = 0; i < nEval; i++) {
+    let q = 0;
+    const yOff = i * t;
+    for (let r = 0; r < t; r++) {
+      let acc = -uS[r];
+      const row = r * t;
+      let c = r;
+      for (; c + 3 < t; c += 4) {
+        acc += LwT[row + c] * YA[yOff + c] + LwT[row + c + 1] * YA[yOff + c + 1]
+             + LwT[row + c + 2] * YA[yOff + c + 2] + LwT[row + c + 3] * YA[yOff + c + 3];
+      }
+      for (; c < t; c++) acc += LwT[row + c] * YA[yOff + c];
+      q += acc * acc;
+    }
+    const llr = -0.5 * q * invScaleDf - halfLd + 0.5 * x2A[i];
+    const idx = i * S + s;
+    const ph = SIG(fitA * llr + fitC + uRej[i]);
+    const uVal = ph * SIG(enjoyScale * Es[idx]) * uwNov[i];
+    phiS[idx] = ph;
+    Us[idx] = uVal;
+    Vs[idx] = uVal * dShelf[i];
+  }
+}
+
+// Small, closure-free kernel for 3-outcome decision-relevant variance gain across active contenders.
+function vidsGvarPass(candPos, act, phiS, Es, Vs, vBar, wContend, gAll, S, invSigY) {
+  const nCand = candPos.length, nAct = act.length, invS = 1 / S;
+  const L0 = new Float64Array(S), L1 = new Float64Array(S), L2 = new Float64Array(S);
+  for (let ci = 0; ci < nCand; ci++) {
+    const pos = candPos[ci], base = pos * S;
+    let s0 = 0, s1 = 0, s2 = 0;
+    for (let s = 0; s < S; s++) {
+      const ph = phiS[base + s], ps = NDTR(Es[base + s] * invSigY);
+      const l0 = 1 - ph, l1 = ph * (1 - ps), l2 = ph * ps;
+      L0[s] = l0; L1[s] = l1; L2[s] = l2; s0 += l0; s1 += l1; s2 += l2;
+    }
+    const p0 = Math.max(s0 * invS, 1e-9), p1 = Math.max(s1 * invS, 1e-9), p2 = Math.max(s2 * invS, 1e-9);
+    const ip0 = invS / p0, ip1 = invS / p1, ip2 = invS / p2;
+    let gv = 0;
+    for (let ai = 0; ai < nAct; ai++) {
+      const j = act[ai], vjBase = j * S, vb = vBar[j], wj = wContend[j];
+      let m0 = 0, m1 = 0, m2 = 0;
+      for (let s = 0; s < S; s++) { const v = Vs[vjBase + s]; m0 += L0[s] * v; m1 += L1[s] * v; m2 += L2[s] * v; }
+      const d0 = m0 * ip0 - vb, d1 = m1 * ip1 - vb, d2 = m2 * ip2 - vb;
+      gv += wj * (p0 * d0 * d0 + p1 * d1 * d1 + p2 * d2 * d2);
+    }
+    gAll[pos] = gv;
+  }
+}
 
 // ---- small dense linear algebra (row-major Float64Array)
 function cholesky(A, n) {
@@ -169,7 +271,8 @@ export class Model {
       for (let j = 0; j < r; j++) logdet += 2 * Math.log(Ln[j * r + j]);
     }
     const c = nu0 / nCov;
-    return { mu, U, Lm, Ln, G, c, logdet: logdet + t * Math.log(c), m, mp, r, swm: nMean - 1 };
+    let sw = 0; for (const v of w) sw += v;
+    return { mu, U, Lm, Ln, G, c, logdet: logdet + t * Math.log(c), m, mp, r, sw, kappa: p.centre_kappa0 + p.centre_kappa * sw };
   }
   // u = U v  ->  the m numbers a with  v^T Sigma^-1 v = (|v|^2 - sum a+^2 + sum a-^2) / c   (in place)
   _along(th, u) {
@@ -221,12 +324,7 @@ export class Model {
     const { n, t, p } = this, th = this.theme(shelf, want, rejected), A = this._scan(th);
     const logit = this._llr(th, A, th.mu), fit = new Float64Array(n);
     for (let i = 0; i < n; i++) { logit[i] = p.fit_a * logit[i] + p.fit_c; fit[i] = SIG(logit[i]); }
-    const muCov = new Float64Array(t * t), f = th.c / (1 + th.swm);  // covariance of the theme mean, for posterior draws
-    for (let i = 0; i < t; i++) for (let j = 0; j <= i; j++) {
-      let s = i === j ? 1 : 0; for (let a = 0; a < th.m; a++) s += (a < th.mp ? 1 : -1) * th.U[a * t + i] * th.U[a * t + j];
-      muCov[i * t + j] = muCov[j * t + i] = f * s + (i === j ? 1e-9 : 0);
-    }
-    return this._ts = { key, th, A, logit, fit, Lmu: cholesky(muCov, t) };
+    return this._ts = { key, th, A, logit, fit };
   }
   // Logit of "belongs on the shelf", for every book. The array is cached: do not write to it.
   fitLogit(shelf, want = [], rejected = []) { return this._themeState(shelf, want, rejected).logit; }
@@ -242,15 +340,18 @@ export class Model {
     return { hi, lo, w };
   }
   // MAP taste vector w and the Cholesky factor of the posterior precision H (covariance = H^-1).
-  reward(rows) {
+  reward(rows, precScale = 1) {
     const { d, Q, p, quality } = this, ids = shelfOrder(rows), cq = new Float64Array(d);
     let cb = 0;
     for (const b of ids) { cb += quality[b] / ids.length; for (let j = 0; j < d; j++) cq[j] += Q[b * d + j] / ids.length; }
     const { hi, lo, w: wp } = Model.pairs(rows, p.in_row_weight), P = hi.length, w = new Float64Array(d);
-    if (!P) return { cq, cb, w, LH: this._LPrior };
+    if (!P) {
+      const LH = precScale === 1 ? this._LPrior : this._LPrior.map(v => v * Math.sqrt(precScale));
+      return { cq, cb, w, LH };
+    }
     const D = new Float64Array(P * d), db = new Float64Array(P), beta = p.bt_beta, prec = this.priorPrec;
     for (let k = 0; k < P; k++) { db[k] = p.quality_gain * (quality[hi[k]] - quality[lo[k]]); for (let j = 0; j < d; j++) D[k * d + j] = Q[hi[k] * d + j] - Q[lo[k] * d + j]; }
-    const precDot = v => { const o = new Float64Array(d); for (let i = 0; i < d; i++) { let s = 0; for (let j = 0; j < d; j++) s += prec[i * d + j] * v[j]; o[i] = s; } return o; };
+    const precDot = v => { const o = new Float64Array(d); for (let i = 0; i < d; i++) { let s = 0; for (let j = 0; j < d; j++) s += prec[i * d + j] * v[j]; o[i] = s * precScale; } return o; };
     const obj = v => {
       const z = new Float64Array(P); let val = 0;
       for (let k = 0; k < P; k++) { let s = db[k]; for (let j = 0; j < d; j++) s += D[k * d + j] * v[j]; z[k] = beta * s; val += wp[k] * softplusNeg(z[k]); }
@@ -258,7 +359,8 @@ export class Model {
       return [val, z];
     };
     const hessian = z => {
-      const H = Float64Array.from(prec);
+      const H = new Float64Array(d * d);
+      for (let i = 0; i < d * d; i++) H[i] = prec[i] * precScale;
       for (let k = 0; k < P; k++) {
         const pr = SIG(z[k]), cv = beta * beta * wp[k] * pr * (1 - pr), row = k * d;
         for (let i = 0; i < d; i++) { const f = cv * D[row + i]; if (f !== 0) for (let j = 0; j <= i; j++) H[i * d + j] += f * D[row + j]; }
@@ -331,63 +433,311 @@ export class Model {
   }
 
   // ---------------------------------------------------------------- sampler
-  // Thompson sampling on fit * enjoyment, as ShelfModel.recommend. Also returns the per-book scores it used
-  // (cached arrays: do not write to them).
+  // Local Rejection GP posterior mean u_hat(i) <= 0 on shortlist A conditioned on rejected books J.
+  _rejectionGp(A, rejected, lamRej) {
+    const { t, p, X } = this, nA = A.length, r = rejected.length, out = new Float64Array(nA);
+    if (!r || !(p.rej_gp_sigma > 0)) return out;
+    const invT = 1 / t, scale = p.rej_gp_scale, invSig2 = 1 / (p.rej_gp_sigma * p.rej_gp_sigma);
+    const Kjj = new Float64Array(r * r);
+    for (let a = 0; a < r; a++) {
+      const xa = rejected[a] * t;
+      for (let b = 0; b <= a; b++) {
+        let dot = 0; const xb = rejected[b] * t;
+        for (let c = 0; c < t; c++) dot += X[xa + c] * X[xb + c];
+        const v = Math.exp(-Math.max(1 - dot * invT, 0) / scale) + (a === b ? 1e-4 : 0);
+        Kjj[a * r + b] = Kjj[b * r + a] = v;
+      }
+    }
+    const L = cholesky(Kjj, r), P = new Float64Array(r * r), e = new Float64Array(r);
+    for (let j = 0; j < r; j++) { e.fill(0); e[j] = 1; const col = cholSolve(L, r, e); for (let i = 0; i < r; i++) P[i * r + j] = col[i] * invSig2; }
+    const u = new Float64Array(r), grad = new Float64Array(r), H = new Float64Array(r * r);
+    for (let it = 0; it < 10; it++) {
+      let gmax = 0;
+      for (let i = 0; i < r; i++) {
+        let pu = 0; for (let j = 0; j < r; j++) pu += P[i * r + j] * u[j];
+        const pr = SIG(lamRej[i] + u[i]);
+        grad[i] = -pr - pu; gmax = Math.max(gmax, Math.abs(grad[i]));
+        for (let j = 0; j < r; j++) H[i * r + j] = P[i * r + j] + (i === j ? pr * (1 - pr) : 0);
+      }
+      if (gmax < 1e-7) break;
+      const step = cholSolve(cholesky(H, r), r, grad);
+      for (let i = 0; i < r; i++) u[i] += step[i];
+    }
+    const alpha = cholSolve(L, r, u);
+    for (let i = 0; i < nA; i++) {
+      const xi = A[i] * t; let s = 0;
+      for (let j = 0; j < r; j++) {
+        let dot = 0; const xj = rejected[j] * t;
+        for (let c = 0; c < t; c++) dot += X[xi + c] * X[xj + c];
+        s += Math.exp(-Math.max(1 - dot * invT, 0) / scale) * alpha[j];
+      }
+      out[i] = Math.min(s, 0);
+    }
+    return out;
+  }
+
+  // Exact sequential DPP / GP conditional variance d_i^2 = 1 - k_i^T (K_CC + Lam)^-1 k_i on shortlist A.
+  _dppCoverage(RA, nA) {
+    const t = this.t, pow = this.p.cov_power;
+    const dVar = new Float64Array(nA).fill(1), vRows = [], vRefs = [], lRows = [];
+    const kPair = (r1, r2) => { let s = 0; for (let c = 0; c < t; c++) s += r1[c] * r2[c]; return s > 0 ? s ** pow : 0; };
+    const add = (rVec, noise) => {
+      const m = vRefs.length, z = new Float64Array(m);
+      let z2 = 0;
+      for (let idx = 0; idx < m; idx++) {
+        let s = kPair(rVec, vRefs[idx]); const lr = lRows[idx];
+        for (let q = 0; q < idx; q++) s -= lr[q] * z[q];
+        z[idx] = s / lr[idx]; z2 += z[idx] * z[idx];
+      }
+      const varPt = Math.max(1 - z2, 0) + noise, invS = 1 / Math.sqrt(varPt);
+      const lRow = new Float64Array(m + 1); lRow.set(z); lRow[m] = Math.sqrt(varPt);
+      const vNew = new Float64Array(nA);
+      for (let i = 0; i < nA; i++) {
+        let dot = 0; const off = i * t;
+        for (let c = 0; c < t; c++) dot += RA[off + c] * rVec[c];
+        let g = dot > 0 ? dot ** pow : 0;
+        for (let idx = 0; idx < m; idx++) g -= z[idx] * vRows[idx][i];
+        const vn = g * invS; vNew[i] = vn;
+        const nv = dVar[i] - vn * vn; dVar[i] = nv > 1e-6 ? nv : 1e-6;
+      }
+      vRows.push(vNew); vRefs.push(Float64Array.from(rVec)); lRows.push(lRow);
+    };
+    return { dVar, add };
+  }
+
+  // Horizon-free 3-outcome particle Variance-IDS with NIW theme draws, Rejection GP, and DPP coverage.
+  // Exact match to ShelfModel.recommend (bit-identical PRNG sequence via makeRng). Zero author labels.
   recommend(rows, want = [], rejected = [], { otherRead = [], shown = {}, k = 6, seed = 0, keep = [], preferUnread = false } = {}) {
-    const { n, d, t, p, X, x2 } = this, rng = makeRng(seed);
+    const { n, d, t, p, Q, X, x2, quality } = this;
     rows = rows.filter(r => r.length);
-    const shelf = shelfOrder(rows), T = this._themeState(shelf, want, rejected), R = this._rewardState(rows), { th, fit } = T, { rw, enjoy } = R, mu = th.mu;
+    const shelf = shelfOrder(rows), T = this._themeState(shelf, want, rejected), R = this._rewardState(rows), { th, logit, fit } = T, { rw, enjoy } = R, mu = th.mu;
     const known = [...shelf, ...otherRead], rkey = JSON.stringify(known);
     if (!this._rd || this._rd.key !== rkey) this._rd = { key: rkey, read: this.readProb(known) };
     const read = this._rd.read, haveShelf = shelf.length + want.length > 0;
-    const utility = (ft, en) => { for (let i = 0; i < n; i++) ft[i] = (preferUnread ? 1 - read[i] : 1) * ft[i] * en[i]; return ft; };
-    const u0 = utility(Float64Array.from(fit), enjoy);
-    // eight posterior draws of (theme mean, taste vector), scored for every book in two passes over the catalogue
-    const mus = [], ws = [];
-    for (let s = 0; s < 8 && haveShelf; s++) {
-      const z = rng.normals(t), m = Float64Array.from(mu);
-      for (let i = 0; i < t; i++) { let v = 0; for (let j = 0; j <= i; j++) v += T.Lmu[i * t + j] * z[j]; m[i] += p.theme_ts_scale * v; }
-      const dw = solveUpper(rw.LH, d, rng.normals(d));
-      mus.push(m); ws.push(rw.w.map((v, j) => v + dw[j]));
-    }
-    const L = this._llrMany(th, T.A, mus), E = this._enjoyMany(rw, ws);
-    const draws = L.map((l, s) => { const e = E[s]; for (let i = 0; i < n; i++) { l[i] = SIG(p.fit_a * l[i] + p.fit_c); e[i] = SIG(p.enjoy_scale * e[i]); } return utility(l, e); });
-    const ok = new Uint8Array(n).fill(1), novelty = new Float64Array(n).fill(1), diversity = new Float64Array(n).fill(1), picks = [];
+    const u0 = new Float64Array(n);
+    for (let i = 0; i < n; i++) u0[i] = (preferUnread ? 1 - read[i] : 1) * fit[i] * enjoy[i];
+
+    const ok = new Uint8Array(n).fill(1), novelty = new Float64Array(n).fill(1), picks = [];
     for (const b of [...shelf, ...want, ...rejected]) ok[b] = 0;
-    for (const [b, times] of Object.entries(shown)) if (+b < n) novelty[+b] = p.shown_decay ** times;
-    // centred cosine to a picked book, without copying the catalogue: (x_j - mu) . (x_i - mu) / (|x_j - mu| |x_i - mu|)
-    let mu2 = 0; for (let c = 0; c < t; c++) mu2 += mu[c] * mu[c];
-    if (!T.xmu) {
-      T.xmu = new Float64Array(n); T.len = new Float64Array(n);
-      for (let i = 0; i < n; i++) { let s = 0; for (let c = 0; c < t; c++) s += X[i * t + c] * mu[c]; T.xmu[i] = s; T.len[i] = Math.max(Math.sqrt(Math.max(x2[i] - 2 * s + mu2, 0)), 1e-9); }
+    const shownEntries = [];
+    for (const [bs, times] of Object.entries(shown)) {
+      const b = +bs;
+      if (b >= 0 && b < n && times > 0) { novelty[b] = p.shown_decay ** times; shownEntries.push([b, times]); }
     }
-    const { xmu, len } = T;
-    // Books like book i (and by its author) count for less from here on.
-    const fade = i => {
-      const v = new Float64Array(t); for (let c = 0; c < t; c++) v[c] = X[i * t + c] - mu[c];
-      const off = xmu[i] - mu2;
-      for (let j = 0; j < n; j++) {
-        let s = 0; const xj = j * t; for (let c = 0; c < t; c++) s += X[xj + c] * v[c];
-        const cos = Math.min(Math.max((s - off) / (len[j] * len[i]), 0), 0.999);
-        diversity[j] = Math.min(diversity[j], (1 - cos) ** p.div_gamma);
+
+    const takeRecord = (i, value, gVar = null, kind = null) => {
+      const rec = { id: i, kind: kind || (read[i] >= 0.5 ? "learn" : "rec"), fit: fit[i], read: read[i], enjoy: enjoy[i], enjoy_sd: this.enjoymentSd(rw, i), value };
+      if (gVar !== null) rec.g_var = gVar;
+      picks.push(rec); ok[i] = 0;
+    };
+
+    const keptValid = [];
+    for (const i of keep) if (i >= 0 && i < n && ok[i] && picks.length < k) { takeRecord(i, u0[i]); keptValid.push(i); }
+
+    // Empty shelf: well-known, theme-diverse books (zero author labels)
+    if (!haveShelf) {
+      if (picks.length < k && this.popularity) {
+        const div = new Float64Array(n).fill(1);
+        for (const b of keptValid) fadeRawPass(X, div, n, t, b);
+        while (picks.length < k) {
+          let bi = -1, bv = 0;
+          for (let i = 0; i < n; i++) if (ok[i]) { const v = this.popularity[i] * novelty[i] * div[i]; if (v > bv) { bv = v; bi = i; } }
+          if (bi < 0) break;
+          takeRecord(bi, bv, null, "learn"); fadeRawPass(X, div, n, t, bi);
+        }
       }
-      if (this.authors && this.authors[i] >= 0) { const a = this.authors[i]; for (let j = 0; j < n; j++) if (this.authors[j] === a) diversity[j] *= p.author_penalty; }
+      return { picks, fit, enjoy, read };
+    }
+    if (picks.length >= k) return { picks, fit, enjoy, read };
+
+    // --- VIDS with unbiased NIW theme draws, local Rejection GP, and DPP shelf/screen coverage ---
+    const sharp = p.vids_fit_sharp, fitA = p.fit_a * sharp, fitC = p.fit_c * sharp;
+    const invA = 1 / p.fit_a, kappa = th.kappa, invKappa = 1 / kappa;
+    const up = new Float64Array(n); let nOk = 0;
+    for (let i = 0; i < n; i++) {
+      if (!ok[i]) { up[i] = -1; continue; }
+      const ell = (logit[i] - p.fit_c) * invA, maha = Math.max(x2[i] - 2 * ell - th.logdet, 0);
+      const upLogit = fitA * ell + fitC + fitA * 2 * Math.sqrt(maha * invKappa);
+      up[i] = SIG(upLogit) * enjoy[i] * (preferUnread ? 1 - read[i] : 1) * novelty[i]; nOk++;
+    }
+    const nEval = Math.min(p.vids_shortlist, nOk);
+    if (!nEval) return { picks, fit, enjoy, read };
+    const A = topKIdx(up, n, nEval);
+
+    // Narrow near-duplicate ignore decay on shortlist A
+    const novA = new Float64Array(nEval);
+    if (shownEntries.length && p.shown_near_scale > 0) {
+      const invT = 1 / t, nScale = p.shown_near_scale;
+      for (let i = 0; i < nEval; i++) {
+        const xi = A[i] * t; let eff = 0;
+        for (let s = 0; s < shownEntries.length; s++) {
+          const [b, cnt] = shownEntries[s], xb = b * t; let dot = 0;
+          for (let c = 0; c < t; c++) dot += X[xi + c] * X[xb + c];
+          eff += cnt * Math.exp(-Math.max(1 - dot * invT, 0) / nScale);
+        }
+        novA[i] = p.shown_decay ** eff;
+      }
+    } else {
+      for (let i = 0; i < nEval; i++) novA[i] = novelty[A[i]];
+    }
+
+    // Local Rejection GP conditioned on rejected books
+    const lamRej = new Float64Array(rejected.length);
+    for (let j = 0; j < rejected.length; j++) lamRej[j] = (logit[rejected[j]] - p.fit_c) * sharp + fitC;
+    const uRej = this._rejectionGp(A, rejected, lamRej);
+
+    // Centred unit vectors for DPP coverage (shelf + want + kept)
+    const centredOne = b => {
+      const v = new Float64Array(t), xb = b * t; let s = 0;
+      for (let c = 0; c < t; c++) { const z = X[xb + c] - mu[c]; v[c] = z; s += z * z; }
+      const inv = 1 / Math.max(Math.sqrt(s), 1e-9);
+      for (let c = 0; c < t; c++) v[c] *= inv;
+      return v;
     };
-    const take = (i, value) => {
-      picks.push({ id: i, kind: read[i] >= 0.5 ? "learn" : "rec", fit: fit[i], read: read[i], enjoy: enjoy[i], enjoy_sd: this.enjoymentSd(rw, i), value });
-      ok[i] = 0; fade(i);
-    };
-    // A rejection reshapes the theme only gently (and with no shelf yet there is no theme to reshape), so it also
-    // counts here like a card already dealt: without it, turning down a book brings up the next one in its series.
-    for (const r of rejected) fade(r);
-    const best = score => { let bi = -1, bv = 0; for (let i = 0; i < n; i++) if (ok[i]) { const v = score[i] * novelty[i] * diversity[i]; if (v > bv) { bv = v; bi = i; } } return [bi, bv]; };
-    for (const i of keep) if (i >= 0 && i < n && ok[i] && picks.length < k) take(i, u0[i]);
+    const RA = new Float64Array(nEval * t);
+    for (let i = 0; i < nEval; i++) RA.set(centredOne(A[i]), i * t);
+    const { dVar, add: addCov } = this._dppCoverage(RA, nEval);
+    for (const b of [...shelf, ...want]) addCov(centredOne(b), p.cov_lam_shelf);
+    const dShelf = Float64Array.from(dVar);
+    for (const b of keptValid) addCov(centredOne(b), p.cov_lam_screen);
+
+    // Dense theme Sigma = c (I + U+^T U+ - U-^T U-) and its Cholesky L
+    const Sig = new Float64Array(t * t), Uth = th.U, cTh = th.c;
+    for (let a = 0; a < t; a++) Sig[a * t + a] = cTh;
+    for (let row = 0; row < th.m; row++) {
+      const sign = row < th.mp ? cTh : -cTh, base = row * t;
+      for (let i = 0; i < t; i++) {
+        const ui = sign * Uth[base + i];
+        for (let j = 0; j <= i; j++) Sig[i * t + j] += ui * Uth[base + j];
+      }
+    }
+    for (let i = 0; i < t; i++) for (let j = 0; j < i; j++) Sig[j * t + i] = Sig[i * t + j];
+    const L = cholesky(Sig, t);
+    let logdet = 0; for (let i = 0; i < t; i++) logdet += 2 * Math.log(L[i * t + i]);
+
+    // Pre-whiten shortlisted books: YA[j] = L^-1 (X[A[j]] - mu)
+    const YA = new Float64Array(nEval * t), tmpT = new Float64Array(t);
+    for (let i = 0; i < nEval; i++) {
+      const xi = A[i] * t; for (let c = 0; c < t; c++) tmpT[c] = X[xi + c] - mu[c];
+      YA.set(solveLower(L, t, tmpT), i * t);
+    }
+
+    // Calibrated taste posterior for particle draws
+    const precScale = (p.vids_taste_scale > 0 && p.reward_prior_scale > 0) ? p.reward_prior_scale / p.vids_taste_scale : 1;
+    const rwU = this.reward(rows, precScale), cq = rwU.cq, cb = rwU.cb, wmU = rwU.w, LHu = rwU.LH;
+
+    // Draw S posterior worlds with bit-identical PRNG sequence to ShelfModel.recommend
+    const S = p.vids_particles, tri = (t * (t + 1)) >> 1;
+    const Z = makeRng(seed).normals(S * (t + d + tri));
+    const offMu = 0, offW = S * t, offIw = offW + S * d;
+
+    // Taste draws: w_s = wmU + LH_u^-T z_w[s], and E_s[i * S + s]
+    const W = new Float64Array(S * d), zCol = new Float64Array(d);
+    for (let s = 0; s < S; s++) {
+      const base = offW + s * d; for (let c = 0; c < d; c++) zCol[c] = Z[base + c];
+      const dw = solveUpper(LHu, d, zCol);
+      for (let c = 0; c < d; c++) W[s * d + c] = wmU[c] + dw[c];
+    }
+    const wCq = new Float64Array(S);
+    for (let s = 0; s < S; s++) { let a = 0; const ws = s * d; for (let c = 0; c < d; c++) a += cq[c] * W[ws + c]; wCq[s] = a; }
+    const Es = new Float64Array(nEval * S);
+    for (let i = 0; i < nEval; i++) {
+      const qi = A[i] * d, g0 = p.quality_gain * (quality[A[i]] - cb), ei = i * S;
+      for (let s = 0; s < S; s++) {
+        let dot = 0; const ws = s * d;
+        for (let c = 0; c < d; c++) dot += Q[qi + c] * W[ws + c];
+        Es[ei + s] = g0 + dot - wCq[s];
+      }
+    }
+
+    // Theme draws with unbiased Bartlett Wishart precision (E[Sigma^-1] = Sigma_hat^-1)
+    const df = t + 1 + p.vids_niw_df + 2 * th.sw, scaleDf = df, invScaleDf = 1 / scaleDf;
+    const invSqrtKappa = 1 / Math.sqrt(kappa), tLogScale = t * Math.log(scaleDf);
+    const diagK = new Float64Array(t), whA = new Float64Array(t), whB = new Float64Array(t);
+    for (let r = 0; r < t; r++) { diagK[r] = df - r; whA[r] = 1 - 2 / (9 * diagK[r]); whB[r] = Math.sqrt(2 / (9 * diagK[r])); }
+
+    const phiS = new Float64Array(nEval * S), Us = new Float64Array(nEval * S), Vs = new Float64Array(nEval * S);
+    const uwNov = new Float64Array(nEval), x2A = new Float64Array(nEval);
+    for (let i = 0; i < nEval; i++) { uwNov[i] = (preferUnread ? 1 - read[A[i]] : 1) * novA[i]; x2A[i] = x2[A[i]]; }
+
+    const LwT = new Float64Array(t * t), ymS = new Float64Array(t), uS = new Float64Array(t);
+    for (let s = 0; s < S; s++) {
+      // Unpack lower triangle z_iw[s] directly into upper-triangular transpose LwT (contiguous inner loop!)
+      let ptr = offIw + s * tri, sumLogD = 0;
+      for (let r = 0; r < t; r++) {
+        for (let c = 0; c < r; c++) LwT[c * t + r] = Z[ptr++];
+        const z = Z[ptr++], h = Math.max(whA[r] + z * whB[r], 0.05), dv = Math.sqrt(diagK[r] * h * h * h);
+        LwT[r * t + r] = dv; sumLogD += Math.log(dv);
+      }
+      const muBase = offMu + s * t;
+      for (let c = 0; c < t; c++) ymS[c] = Z[muBase + c] * invSqrtKappa;
+      for (let r = 0; r < t; r++) {
+        let acc = 0; const row = r * t;
+        for (let c = r; c < t; c++) acc += LwT[row + c] * ymS[c];
+        uS[r] = acc;
+      }
+      const halfLd = 0.5 * (logdet + tLogScale - 2 * sumLogD);
+      niwParticlePass(LwT, YA, uS, x2A, uRej, Es, uwNov, dShelf, phiS, Us, Vs, nEval, t, S, s, invScaleDf, halfLd, fitA, fitC, p.enjoy_scale);
+    }
+
+    // Means and epistemic variances across particles
+    const uBar = new Float64Array(nEval), vBar = new Float64Array(nEval), epi = new Float64Array(nEval), invS = 1 / S;
+    for (let i = 0; i < nEval; i++) {
+      let su = 0, sv = 0, sp = 0; const base = i * S;
+      for (let s = 0; s < S; s++) { su += Us[base + s]; sv += Vs[base + s]; sp += phiS[base + s]; }
+      const muU = su * invS, muP = sp * invS; uBar[i] = muU; vBar[i] = sv * invS;
+      let vu = 0, vp = 0;
+      for (let s = 0; s < S; s++) { const du = Us[base + s] - muU, dp = phiS[base + s] - muP; vu += du * du; vp += dp * dp; }
+      epi[i] = (vu * invS + 0.25 * vp * invS) * dShelf[i] * novA[i];
+    }
+
+    // Candidate subset: half top novel utility, half top epistemic variance
+    const nCand = Math.min(p.vids_candidates, nEval), half = nCand >> 1;
+    const topU = topKIdx(vBar, nEval, half);
+    const inTopU = new Uint8Array(nEval);
+    for (let i = 0; i < topU.length; i++) { inTopU[topU[i]] = 1; epi[topU[i]] = -1; }
+    const topE = topKIdx(epi, nEval, nCand - topU.length);
+    const candPos = new Uint32Array(topU.length + topE.length);
+    candPos.set(topU, 0); candPos.set(topE, topU.length);
+
+    // Contender weights w_j = P(j in top-m of theta) and omniscient R*
+    const mTop = Math.min(k, nEval), wContend = new Float64Array(nEval), colV = new Float64Array(nEval);
+    let rStar = 0;
+    for (let s = 0; s < S; s++) {
+      for (let i = 0; i < nEval; i++) colV[i] = Vs[i * S + s];
+      const bestM = topKIdx(colV, nEval, mTop);
+      rStar += colV[bestM[0]];
+      for (let m = 0; m < bestM.length; m++) wContend[bestM[m]] += 1;
+    }
+    rStar *= invS;
+    const wScale = 1 / (mTop * S), act = [];
+    for (let i = 0; i < nEval; i++) if (wContend[i] > 0) { wContend[i] *= wScale; act.push(i); }
+    const nAct = act.length;
+
+    // 3-outcome decision-relevant variance gain over active contenders only (exact!)
+    const gAll = new Float64Array(nEval);
+    vidsGvarPass(candPos, Uint32Array.from(act), phiS, Es, Vs, vBar, wContend, gAll, S, 1 / p.vids_sigma_y);
+
+    // Sequential picks with exact rank-1 DPP updates
+    const inCand = new Uint8Array(nEval), free = new Uint8Array(nEval).fill(1);
+    for (let ci = 0; ci < candPos.length; ci++) inCand[candPos[ci]] = 1;
     while (picks.length < k) {
-      // nothing to go on yet: well-known, varied books to start from. Otherwise each slot is its own posterior draw.
-      const [i, v] = best(haveShelf ? draws[picks.length % draws.length] : this.popularity);
-      if (i < 0) break;
-      take(i, v);
-      if (!haveShelf) picks[picks.length - 1].kind = "learn";
+      let bj = -1, bsc = -Infinity;
+      for (let j = 0; j < nEval; j++) {
+        if (!free[j] || !inCand[j]) continue;
+        const dv = dVar[j], gEff = gAll[j] * dv * dv;
+        if (gEff <= 1e-11) continue;
+        const del = Math.max(rStar - dv * uBar[j], 1e-6), sc = -(del * del) / gEff;
+        if (sc > bsc) { bsc = sc; bj = j; }
+      }
+      if (bj < 0) {
+        let bv = -1;
+        for (let j = 0; j < nEval; j++) if (free[j]) { const v = dVar[j] * uBar[j]; if (v > bv) { bv = v; bj = j; } }
+        if (bj < 0) break;
+      }
+      free[bj] = 0;
+      takeRecord(A[bj], dVar[bj] * uBar[bj], gAll[bj]);
+      addCov(RA.subarray(bj * t, (bj + 1) * t), p.cov_lam_screen);
     }
     return { picks, fit, enjoy, read };
   }
