@@ -1,0 +1,828 @@
+{
+  "Name": "swim_tread",
+  "Type": "SwimTread",
+  "Skeleton": "biped",
+  "Duration": 1.25,
+  "Loop": true,
+  "Keyframes": [
+    {
+      "Time": 0,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.2043
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.1309
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.6005,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.6981,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.3911,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.6981,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.7191
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.4014
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.9809
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.4014
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -8.2,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    },
+    {
+      "Time": 0.083333,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.209
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.1274
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.5912,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.733,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.4098,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.6632,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.7367
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.3622
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.9634
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.4407
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -8.1464,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    },
+    {
+      "Time": 0.166667,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.2217
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.1178
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.5656,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.7586,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.4609,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.6377,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.7846
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.3334
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.9155
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.4694
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -8.0,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    },
+    {
+      "Time": 0.25,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.2392
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.1047
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.5307,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.7679,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.5307,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.6283,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.85
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.3229
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.85
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.48
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -7.8,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    },
+    {
+      "Time": 0.333333,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.2566
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.0916
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.4958,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.7586,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.6005,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.6377,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.9155
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.3334
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.7846
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.4694
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -7.6,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    },
+    {
+      "Time": 0.416667,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.2694
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.082
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.4703,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.733,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.6516,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.6632,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.9634
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.3622
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.7367
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.4407
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -7.4536,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    },
+    {
+      "Time": 0.5,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.2741
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.0785
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.4609,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.6981,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.6704,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.6981,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.9809
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.4014
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.7191
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.4014
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -7.4,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    },
+    {
+      "Time": 0.583333,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.2694
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.082
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.4703,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.6632,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.6516,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.733,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.9634
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.4407
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.7367
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.3622
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -7.4536,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    },
+    {
+      "Time": 0.666667,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.2566
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.0916
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.4958,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.6377,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.6005,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.7586,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.9155
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.4694
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.7846
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.3334
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -7.6,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    },
+    {
+      "Time": 0.75,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.2392
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.1047
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.5307,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.6283,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.5307,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.7679,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.85
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.48
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.85
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.3229
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -7.8,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    },
+    {
+      "Time": 0.833333,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.2217
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.1178
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.5656,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.6377,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.4609,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.7586,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.7846
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.4694
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.9155
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.3334
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -8.0,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    },
+    {
+      "Time": 0.916667,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.209
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.1274
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.5912,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.6632,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.4098,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.733,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.7367
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.4407
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.9634
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.3622
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -8.1464,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    },
+    {
+      "Time": 1,
+      "Bones": [
+        {
+          "Bone": "hip",
+          "Rotation": 0
+        },
+        {
+          "Bone": "chest",
+          "Rotation": -1.2043
+        },
+        {
+          "Bone": "head",
+          "Rotation": -0.1309
+        },
+        {
+          "Bone": "arm_l_upper",
+          "Rotation": 2.6005,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_l_lower",
+          "Rotation": -0.6981,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_upper",
+          "Rotation": 2.3911,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "arm_r_lower",
+          "Rotation": -0.6981,
+          "Stretch": 0.84
+        },
+        {
+          "Bone": "leg_l_upper",
+          "Rotation": 1.7191
+        },
+        {
+          "Bone": "leg_l_lower",
+          "Rotation": 0.4014
+        },
+        {
+          "Bone": "leg_r_upper",
+          "Rotation": 1.9809
+        },
+        {
+          "Bone": "leg_r_lower",
+          "Rotation": 0.4014
+        }
+      ],
+      "Additions": [
+        {
+          "Name": "com",
+          "Kind": "Point",
+          "Px": -0.5,
+          "Py": -8.2,
+          "Dx": 0,
+          "Dy": 0
+        }
+      ]
+    }
+  ]
+}
